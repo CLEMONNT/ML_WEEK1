@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Teachable Machine Object Recognition</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding-top: 20px;
+            background-color: #f0f0f0;
+        }
+        
+        #webcam-container {
+            /* Ensures the container respects the 500x500 size */
+            width: 500px; 
+            height: 500px;
+            margin: 20px auto;
+            border: 2px solid #333;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            position: relative; /* Needed for any future absolute positioning */
+        }
+        
+        #webcam-container canvas {
+            display: block; /* Remove default canvas bottom margin */
+        }
+        
+        button {
+            padding: 10px 20px;
+            font-size: 18px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            transition: background-color 0.3s;
+        }
+        
+        button:hover {
+            background-color: #45a049;
+        }
+
+        #label-container {
+            margin-top: 10px;
+            font-size: 1.2em;
+            color: #555;
+            min-height: 30px; /* Allocate space for the prediction text */
+        }
+
+    </style>
+</head>
+<body>
+
+    <h2>Teachable Machine Object Recognizer</h2>
+    <p>Click "Start Camera" to begin detection. The class name will be overlaid on the video feed.</p>
+    <button type="button" onclick="init()">Start Camera</button>
+
+    <div id="webcam-container"></div>
+    
+    <div id="label-container"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+    <script type="text/javascript">
+        // The link to your model provided by Teachable Machine export panel
+        const URL = "https://teachablemachine.withgoogle.com/models/P23xzMR_X/";
+        
+        let model, webcam, maxPredictions;
+        const webcamContainer = document.getElementById("webcam-container");
+        const labelContainer = document.getElementById("label-container");
+        
+        // Load the image model and setup the webcam
+        async function init() {
+            // Disable the button to prevent multiple clicks
+            document.querySelector('button').disabled = true;
+            document.querySelector('button').textContent = 'Loading Model...';
+
+            try {
+                const modelURL = URL + "model.json";
+                const metadataURL = URL + "metadata.json";
+
+                // Load the model
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // Setup the webcam to 500x500 pixels as requested
+                const flip = true; // whether to flip the webcam
+                webcam = new tmImage.Webcam(500, 500, flip); // width, height, flip
+                
+                await webcam.setup(); // request access to the webcam
+                await webcam.play();
+                
+                // Append the canvas to the container
+                webcamContainer.appendChild(webcam.canvas);
+                
+                // Start the prediction loop
+                window.requestAnimationFrame(loop);
+                
+                document.querySelector('button').textContent = 'Camera is Live';
+            } catch (error) {
+                console.error("Error initializing model or webcam:", error);
+                document.querySelector('button').disabled = false;
+                document.querySelector('button').textContent = 'Error! Try Again';
+                alert("Could not start camera or load model. Check console for details.");
+            }
+        }
+
+        async function loop() {
+            webcam.update(); // update the webcam frame
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        // Run the webcam image through the image model
+        async function predict() {
+            // Get predictions
+            const prediction = await model.predict(webcam.canvas);
+
+            // Find the class with the highest probability
+            let bestPrediction = prediction[0];
+            for (let i = 1; i < maxPredictions; i++) {
+                if (prediction[i].probability > bestPrediction.probability) {
+                    bestPrediction = prediction[i];
+                }
+            }
+
+            // Get the 2D context for drawing on the canvas
+            const ctx = webcam.canvas.getContext('2d');
+
+            // --- Text Overlay Configuration ---
+            // Font size, color, and position for the overlay text
+            ctx.font = "bold 36px Arial";
+            ctx.fillStyle = "white"; // White fill for the text
+            ctx.strokeStyle = "black"; // Black outline for better visibility
+            ctx.lineWidth = 4;
+            const textX = 10;
+            const textY = 40; // Position near the top of the 500x500 box
+
+            // --- Prediction Threshold and Display ---
+            const threshold = 0.75; // Only show a confident prediction (75% or higher)
+            
+            // Clear the area of previous text overlay by redrawing the video frame
+            // Note: webcam.update() handles the clearing by drawing the new video frame
+            
+            if (bestPrediction.probability > threshold) {
+                // The class names from your model are used directly
+                let labelText = bestPrediction.className; 
+                const confidence = (bestPrediction.probability * 100).toFixed(0);
+                const textToDisplay = `${labelText}: ${confidence}%`;
+
+                // Draw black outline first, then white filled text
+                ctx.strokeText(textToDisplay, textX, textY); 
+                ctx.fillText(textToDisplay, textX, textY); 
+                
+                // Update the separate label container for clarity
+                labelContainer.innerHTML = `**Detected:** ${labelText} | Confidence: ${confidence}%`;
+            } else {
+                const noDetectionText = "Looking...";
+                // Draw outline and fill for "Looking..."
+                ctx.strokeText(noDetectionText, textX, textY);
+                ctx.fillText(noDetectionText, textX, textY);
+                
+                // Update the separate label container
+                labelContainer.innerHTML = 'No confident detection (Threshold: 75%)';
+            }
+        }
+    </script>
+
+</body>
+</html>
